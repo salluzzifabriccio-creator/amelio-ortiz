@@ -235,6 +235,7 @@
       var p = cola.shift();
       if (p.quitada) continue;
       hechas += 1;
+      try { localStorage.setItem("ao-fondo-en-curso", String(Date.now())); } catch (err) { /* nada */ }
       try {
         var totalAhora = hechas + cola.length;
         p.procesada = await window.FondoAmelio.procesar(p.original, function (txt) {
@@ -246,6 +247,7 @@
         console.warn("[fondo-amelio]", e);
         p.estado = "error";
       }
+      try { localStorage.removeItem("ao-fondo-en-curso"); } catch (err) { /* nada */ }
       renderFotos();
     }
     procesandoCola = false;
@@ -351,6 +353,19 @@
       $("#vehiculo-form").addEventListener("submit", function (e) { safe(function () { guardar(e); }, "guardar"); });
       var toggle = $("#f-fondo-amelio");
       try { if (localStorage.getItem("ao-fondo-amelio") === "0") toggle.checked = false; } catch (err) { /* nada */ }
+      // Si la página se recargó a mitad de poner un fondo, el dispositivo se quedó sin memoria:
+      // apagamos la opción en este dispositivo para que no se vuelvan a perder fotos.
+      try {
+        var enCurso = Number(localStorage.getItem("ao-fondo-en-curso") || 0);
+        if (enCurso) {
+          localStorage.removeItem("ao-fondo-en-curso");
+          if (Date.now() - enCurso < 15 * 60 * 1000) {
+            toggle.checked = false;
+            localStorage.setItem("ao-fondo-amelio", "0");
+            mostrarEstado("Este dispositivo se quedó sin memoria al poner el fondo Amelio, así que lo desactivé acá: las fotos se van a subir originales. Podés volver a tildarlo para probar de nuevo, o usarlo desde la compu.");
+          }
+        }
+      } catch (err) { /* nada */ }
       if (!window.FondoAmelio) { toggle.checked = false; toggle.disabled = true; }
       toggle.addEventListener("change", function () {
         try { localStorage.setItem("ao-fondo-amelio", toggle.checked ? "1" : "0"); } catch (err) { /* nada */ }

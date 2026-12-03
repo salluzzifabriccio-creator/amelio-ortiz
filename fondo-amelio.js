@@ -13,7 +13,11 @@
   var LOGO_URL = "img/logo-transparente.webp";
   var ANCHO = 1600;
   var ALTO = 1067;
-  var MAX_LADO = 2000; // achica fotos muy grandes antes de procesar
+  // En celulares la memoria es limitada (Safari de iPhone recarga la página si se pasa).
+  var ES_IOS = /iPad|iPhone|iPod/.test(navigator.userAgent) || (navigator.platform === "MacIntel" && navigator.maxTouchPoints > 1);
+  var ES_MOVIL = ES_IOS || /Android|Mobile/i.test(navigator.userAgent);
+  var MAX_LADO = ES_MOVIL ? 1280 : 2000; // achica fotos muy grandes antes de procesar
+  var LADO_MODELO = 1024; // el recorte trabaja a esta medida
 
   var cargando = null; // promesa del modelo (se carga una sola vez)
   var logoImg = null;
@@ -28,6 +32,7 @@
       estado(onEstado, "Preparando la herramienta…");
       var T = await import(LIB_URL);
       if (window.FONDO_AMELIO_WASM) T.env.backends.onnx.wasm.wasmPaths = window.FONDO_AMELIO_WASM;
+      if (ES_MOVIL) { try { T.env.backends.onnx.wasm.numThreads = 1; } catch (e) { /* nada */ } }
       var progreso = function (p) {
         if (p && p.status === "progress" && p.file && /onnx/.test(p.file) && p.total) {
           estado(onEstado, "Descargando la herramienta (solo la primera vez): " + Math.round((p.loaded / p.total) * 100) + "%");
@@ -35,7 +40,8 @@
       };
       var device = "wasm";
       try {
-        if (navigator.gpu && (await navigator.gpu.requestAdapter())) device = "webgpu";
+        // En iPhone la placa de video comparte memoria y Safari se cierra: usamos siempre el modo liviano.
+        if (!ES_IOS && navigator.gpu && (await navigator.gpu.requestAdapter())) device = "webgpu";
       } catch (e) { device = "wasm"; }
       var modelo;
       try {
@@ -146,8 +152,16 @@
   async function recortar(foto, onEstado) {
     var m = await cargarModelo(onEstado);
     estado(onEstado, "Recortando el auto…");
-    var blob = await canvasABlob(foto, "image/png");
-    var imagen = await m.T.RawImage.fromBlob(blob);
+    // Copia chica para el recorte (sin pasar por PNG: ahorra memoria)
+    var escM = Math.min(1, LADO_MODELO / Math.max(foto.width, foto.height));
+    var chica = document.createElement("canvas");
+    chica.width = Math.max(1, Math.round(foto.width * escM));
+    chica.height = Math.max(1, Math.round(foto.height * escM));
+    chica.getContext("2d").drawImage(foto, 0, 0, chica.width, chica.height);
+    var idChica = chica.getContext("2d").getImageData(0, 0, chica.width, chica.height);
+    var imagen = new m.T.RawImage(new Uint8ClampedArray(idChica.data.buffer), chica.width, chica.height, 4).rgb();
+    idChica = null;
+    chica.width = chica.height = 0;
     var entrada = await m.procesador(imagen);
     var nombreEntrada = "input_image";
     try { nombreEntrada = m.modelo.sessions.model.inputNames[0] || nombreEntrada; } catch (e) { /* nada */ }
@@ -161,6 +175,7 @@
     for (var k = 0; k < d.length; k += 97) { if (d[k] < min) min = d[k]; if (d[k] > max) max = d[k]; }
     if (min < -0.01 || max > 1.01) t = t.sigmoid();
     var tensor = t.mul(255).to("uint8");
+    try { if (entrada.pixel_values.dispose) entrada.pixel_values.dispose(); } catch (e) { /* nada */ }
     var mascara = await m.T.RawImage.fromTensor(tensor).resize(foto.width, foto.height);
     var md = mascara.data;
     var canales = mascara.channels || 1;
