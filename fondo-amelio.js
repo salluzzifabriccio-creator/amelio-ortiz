@@ -191,7 +191,7 @@
         var i = y * foto.width + x;
         var a = md[i * canales];
         // borde un poco más definido
-        a = Math.max(0, Math.min(255, Math.round((a - 24) * 1.12)));
+        a = Math.max(0, Math.min(255, Math.round((a - 40) * 1.25)));
         px[i * 4 + 3] = a;
         if (a > 60) {
           if (x < minX) minX = x; if (x > maxX) maxX = x;
@@ -213,60 +213,97 @@
     return rec;
   }
 
-  // Fondo de estudio con los colores de Amelio Ortiz.
-  function dibujarFondo(ctx, piso) {
-    var W = ANCHO, H = ALTO;
-    var g = ctx.createLinearGradient(0, 0, 0, H);
-    g.addColorStop(0, "#27447f");
-    g.addColorStop(0.5, "#15284f");
-    g.addColorStop(0.7, "#0f1d3c");
-    g.addColorStop(1, "#08112a");
-    ctx.fillStyle = g;
-    ctx.fillRect(0, 0, W, H);
-
-    // luz de estudio detrás del auto
-    var luz = ctx.createRadialGradient(W / 2, H * 0.42, 0, W / 2, H * 0.42, W * 0.62);
-    luz.addColorStop(0, "rgba(140, 175, 240, 0.30)");
-    luz.addColorStop(1, "rgba(140, 175, 240, 0)");
-    ctx.fillStyle = luz;
-    ctx.fillRect(0, 0, W, H);
-
-    // piso
-    var horizonte = piso - H * 0.22;
-    var pisoG = ctx.createLinearGradient(0, horizonte, 0, H);
-    pisoG.addColorStop(0, "rgba(20, 36, 72, 0)");
-    pisoG.addColorStop(0.35, "rgba(20, 36, 72, 0.55)");
-    pisoG.addColorStop(1, "rgba(8, 16, 38, 1)");
-    ctx.fillStyle = pisoG;
-    ctx.fillRect(0, horizonte, W, H - horizonte);
-
-    // brillo del piso bajo el auto
-    ctx.save();
-    ctx.translate(W / 2, piso);
-    ctx.scale(1, 0.18);
-    var brillo = ctx.createRadialGradient(0, 0, 0, 0, 0, W * 0.48);
-    brillo.addColorStop(0, "rgba(160, 190, 245, 0.22)");
-    brillo.addColorStop(1, "rgba(160, 190, 245, 0)");
-    ctx.fillStyle = brillo;
-    ctx.beginPath();
-    ctx.arc(0, 0, W * 0.48, 0, Math.PI * 2);
-    ctx.fill();
-    ctx.restore();
+  // Logo con "Ortiz" en azul (el original es blanco y no se ve sobre la pared clara).
+  var logoPared = null;
+  function prepararLogoPared(logo) {
+    if (logoPared || !logo) return logoPared;
+    var c = document.createElement("canvas");
+    c.width = logo.naturalWidth; c.height = logo.naturalHeight;
+    var g = c.getContext("2d");
+    g.drawImage(logo, 0, 0);
+    var d = g.getImageData(0, 0, c.width, c.height);
+    var px = d.data;
+    for (var i = 0; i < px.length; i += 4) {
+      var r = px[i], gg = px[i + 1], b = px[i + 2];
+      var max = Math.max(r, gg, b), min = Math.min(r, gg, b);
+      if (px[i + 3] > 0 && max > 150 && max - min < 45) { px[i] = 19; px[i + 1] = 36; px[i + 2] = 74; }
+    }
+    g.putImageData(d, 0, 0);
+    logoPared = c;
+    return c;
   }
 
-  function dibujarLogo(ctx, logo) {
-    if (!logo) return;
-    var w = 290;
-    var h = w * (logo.naturalHeight / logo.naturalWidth);
+  // Estudio claro: pared con el logo grande y piso de baldosas grises.
+  function dibujarFondo(ctx, horizonte, logo) {
+    var W = ANCHO, H = ALTO;
+
+    // pared
+    var pared = ctx.createLinearGradient(0, 0, 0, horizonte);
+    pared.addColorStop(0, "#fbfcfd");
+    pared.addColorStop(1, "#e4e7ed");
+    ctx.fillStyle = pared;
+    ctx.fillRect(0, 0, W, horizonte);
+    var vin = ctx.createRadialGradient(W / 2, horizonte * 0.55, W * 0.2, W / 2, horizonte * 0.55, W * 0.75);
+    vin.addColorStop(0, "rgba(255,255,255,0)");
+    vin.addColorStop(1, "rgba(150,160,180,0.22)");
+    ctx.fillStyle = vin;
+    ctx.fillRect(0, 0, W, horizonte);
+
+    // logo grande en la pared, detrás del auto
+    var lp = prepararLogoPared(logo);
+    if (lp) {
+      // solo "Amelio Ortiz" (sin el "Autos Motos" chico, que queda tapado por el auto)
+      var altoFuente = lp.height * 0.68;
+      var lw = W * 0.68, lh = lw * (altoFuente / lp.width);
+      ctx.save();
+      ctx.globalAlpha = 0.92;
+      ctx.drawImage(lp, 0, 0, lp.width, altoFuente, (W - lw) / 2, horizonte * 0.1, lw, lh);
+      ctx.restore();
+    }
+
+    // zócalo
+    ctx.fillStyle = "#c3c8d1";
+    ctx.fillRect(0, horizonte - 6, W, 6);
+    ctx.fillStyle = "rgba(0,0,0,0.10)";
+    ctx.fillRect(0, horizonte, W, 3);
+
+    // piso
+    var piso = ctx.createLinearGradient(0, horizonte, 0, H);
+    piso.addColorStop(0, "#9a9fa8");
+    piso.addColorStop(1, "#5e636c");
+    ctx.fillStyle = piso;
+    ctx.fillRect(0, horizonte, W, H - horizonte);
+
+    // baldosas en perspectiva
     ctx.save();
-    ctx.globalAlpha = 0.95;
-    ctx.shadowColor = "rgba(0,0,0,0.45)";
-    ctx.shadowBlur = 18;
-    ctx.drawImage(logo, ANCHO - w - 56, 48, w, h);
+    ctx.beginPath();
+    ctx.rect(0, horizonte, W, H - horizonte);
+    ctx.clip();
+    var fuga = { x: W / 2, y: horizonte - H * 0.9 };
+    ctx.strokeStyle = "rgba(40, 44, 52, 0.35)";
+    ctx.lineWidth = 1.4;
+    for (var k = -30; k <= 30; k++) {
+      var xb = W / 2 + k * 95;
+      ctx.beginPath();
+      ctx.moveTo(fuga.x + (xb - fuga.x) * ((horizonte - fuga.y) / (H - fuga.y)), horizonte);
+      ctx.lineTo(xb, H);
+      ctx.stroke();
+    }
+    var prof = H - horizonte;
+    for (var f = 1; f < 14; f++) {
+      var y = horizonte + prof * Math.pow(f / 13, 1.6);
+      ctx.beginPath();
+      ctx.moveTo(0, y);
+      ctx.lineTo(W, y);
+      ctx.stroke();
+    }
+    // brillo del piso
+    var brillo = ctx.createRadialGradient(W / 2, horizonte + prof * 0.35, 0, W / 2, horizonte + prof * 0.35, W * 0.55);
+    brillo.addColorStop(0, "rgba(255,255,255,0.22)");
+    brillo.addColorStop(1, "rgba(255,255,255,0)");
+    ctx.fillStyle = brillo;
+    ctx.fillRect(0, horizonte, W, prof);
     ctx.restore();
-    // línea dorada de la marca
-    ctx.fillStyle = "#E2C441";
-    ctx.fillRect(ANCHO - w - 56, 48 + h + 14, 64, 4);
   }
 
   function sombraContorno(auto, dx, dy, dw, dh, W, H) {
@@ -303,26 +340,29 @@
     var c = document.createElement("canvas");
     c.width = W; c.height = H;
     var ctx = c.getContext("2d");
-    var piso = Math.round(H * 0.8);
-    dibujarFondo(ctx, piso);
+    var horizonte = Math.round(H * 0.6);
+    var piso = Math.round(H * 0.87);
+    dibujarFondo(ctx, horizonte, logo);
 
-    var esc = Math.min((W * 0.84) / auto.width, (H * 0.6) / auto.height);
+    var esc = Math.min((W * 0.8) / auto.width, (H * 0.62) / auto.height);
     var dw = auto.width * esc, dh = auto.height * esc;
     var dx = (W - dw) / 2, dy = piso - dh;
 
     // sombra: sigue el borde de abajo del auto (así respeta la perspectiva de fotos en diagonal)
     var piso2 = sombraContorno(auto, dx, dy, dw, dh, W, H);
     ctx.save();
+    ctx.beginPath();
+    ctx.rect(0, horizonte, W, H - horizonte); // la sombra va solo en el piso
+    ctx.clip();
     ctx.filter = "blur(18px)";
-    ctx.globalAlpha = 0.55;
+    ctx.globalAlpha = 0.7;
     ctx.drawImage(piso2.ancha, 0, 0);
     ctx.filter = "blur(5px)";
-    ctx.globalAlpha = 0.8;
+    ctx.globalAlpha = 0.9;
     ctx.drawImage(piso2.contacto, 0, 0);
     ctx.restore();
 
     ctx.drawImage(auto, dx, dy, dw, dh);
-    dibujarLogo(ctx, logo);
     return c;
   }
 
