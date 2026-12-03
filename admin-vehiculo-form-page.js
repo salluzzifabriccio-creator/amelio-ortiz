@@ -4,8 +4,28 @@
   var vehiculoId = new URLSearchParams(window.location.search).get("id");
   var fotosActuales = []; // fotos ya subidas (modo edición)
   var fotoPortadaId = null;
-  var pendientes = []; // {id, file, previewUrl, orden} — elegidas antes de guardar por primera vez
+  // Fotos elegidas que todavía no se subieron.
+  // {id, original, procesada, estado: "procesando"|"listo"|"error", usarOriginal, urlOriginal, urlProcesada, orden}
+  var pendientes = [];
   var pendientesSeq = 0;
+  var cola = [];
+  var procesandoCola = false;
+
+  function archivoFinal(p) {
+    return p.procesada && !p.usarOriginal ? p.procesada : p.original;
+  }
+  function urlVista(p) {
+    return p.urlProcesada && !p.usarOriginal ? p.urlProcesada : p.urlOriginal;
+  }
+  function hayProcesando() {
+    return pendientes.some(function (p) { return p.estado === "procesando"; });
+  }
+  function mostrarEstado(texto) {
+    var el = $("#fondo-estado");
+    if (!el) return;
+    el.textContent = texto || "";
+    el.classList.toggle("hidden", !texto);
+  }
 
   function llenarForm(v) {
     $("#f-tipo").value = v.tipo;
@@ -47,8 +67,13 @@
   function renderFotos() {
     if (vehiculoId) {
       renderFotosPersistidas();
+      renderFotosPendientes($("#nuevas-grid"), false);
+      $("#nuevas-wrap").classList.toggle("hidden", !pendientes.length);
+      var b = $("#btn-subir-nuevas");
+      b.disabled = hayProcesando();
+      b.textContent = hayProcesando() ? "Esperá, preparando fotos…" : "Subir " + pendientes.length + " foto(s)";
     } else {
-      renderFotosPendientes();
+      renderFotosPendientes($("#fotos-grid"), true);
     }
   }
 
@@ -82,15 +107,26 @@
     if (window.lucide) window.lucide.createIcons();
   }
 
-  function renderFotosPendientes() {
-    var grid = $("#fotos-grid");
+  function renderFotosPendientes(grid, marcarPortadaPrimera) {
     var ordenadas = pendientes.slice().sort(function (a, b) { return a.orden - b.orden; });
     grid.innerHTML = ordenadas.map(function (p, i) {
-      var esPortada = i === 0;
+      var esPortada = marcarPortadaPrimera && i === 0;
+      var aviso = "";
+      if (p.estado === "procesando") {
+        aviso = '<div class="absolute inset-0 flex items-center justify-center bg-slate-900/55 text-xs font-semibold text-white">Poniendo fondo…</div>';
+      }
+      var cambio = "";
+      if (p.estado === "listo" && p.procesada) {
+        cambio = '<button type="button" class="btn-version-p block w-full border-t border-slate-100 bg-slate-50 py-1 text-[11px] font-semibold text-orange-600 hover:bg-orange-50" data-id="' + p.id + '">' +
+          (p.usarOriginal ? "Usar fondo Amelio" : "Usar original") + "</button>";
+      } else if (p.estado === "error") {
+        cambio = '<p class="border-t border-slate-100 bg-amber-50 px-1.5 py-1 text-[10px] leading-tight text-amber-700">No se pudo recortar: se sube la original</p>';
+      }
       return (
         '<div class="relative overflow-hidden rounded-lg border ' + (esPortada ? "border-orange-400 ring-2 ring-orange-300" : "border-slate-200") + '">' +
-        '<img src="' + p.previewUrl + '" alt="" class="h-28 w-full object-cover" />' +
+        '<div class="relative"><img src="' + urlVista(p) + '" alt="" class="h-28 w-full object-cover" />' + aviso + "</div>" +
         (esPortada ? '<span class="absolute left-1.5 top-1.5 rounded-full bg-orange-500 px-2 py-0.5 text-[10px] font-bold text-white">★ Portada</span>' : "") +
+        cambio +
         '<div class="flex items-center justify-between gap-1 bg-white p-1.5">' +
         '<button type="button" class="btn-mover-p rounded p-1 text-slate-500 hover:bg-slate-100" data-id="' + p.id + '" data-dir="-1" title="Mover antes"><i data-lucide="arrow-left" class="h-3.5 w-3.5"></i></button>' +
         '<span class="text-[10px] text-slate-400">Pendiente</span>' +
@@ -105,6 +141,12 @@
     });
     $$(".btn-quitar-p", grid).forEach(function (btn) {
       btn.addEventListener("click", function () { quitarPendiente(btn.dataset.id); });
+    });
+    $$(".btn-version-p", grid).forEach(function (btn) {
+      btn.addEventListener("click", function () {
+        var p = pendientes.filter(function (x) { return x.id === btn.dataset.id; })[0];
+        if (p) { p.usarOriginal = !p.usarOriginal; renderFotos(); }
+      });
     });
     if (window.lucide) window.lucide.createIcons();
   }
@@ -155,40 +197,82 @@
     renderFotos();
   }
 
+  function liberar(p) {
+    if (p.urlOriginal) URL.revokeObjectURL(p.urlOriginal);
+    if (p.urlProcesada) URL.revokeObjectURL(p.urlProcesada);
+  }
+
   function quitarPendiente(id) {
     var p = pendientes.filter(function (p) { return p.id === id; })[0];
-    if (p) URL.revokeObjectURL(p.previewUrl);
+    if (p) { p.quitada = true; liberar(p); }
     pendientes = pendientes.filter(function (p) { return p.id !== id; });
     renderFotos();
   }
 
   function agregarPendientes(files) {
+    var conFondo = $("#f-fondo-amelio").checked && !!window.FondoAmelio;
     var base = pendientes.length ? Math.max.apply(null, pendientes.map(function (p) { return p.orden; })) + 1 : 0;
     Array.prototype.forEach.call(files, function (file, i) {
       pendientesSeq += 1;
-      pendientes.push({ id: "p" + pendientesSeq, file: file, previewUrl: URL.createObjectURL(file), orden: base + i });
+      var p = {
+        id: "p" + pendientesSeq, original: file, procesada: null, usarOriginal: false,
+        estado: conFondo ? "procesando" : "listo",
+        urlOriginal: URL.createObjectURL(file), urlProcesada: null, orden: base + i,
+      };
+      pendientes.push(p);
+      if (conFondo) cola.push(p);
     });
+    renderFotos();
+    procesarCola();
+  }
+
+  // Pone el fondo Amelio de a una foto por vez (así no se traba el navegador).
+  async function procesarCola() {
+    if (procesandoCola) return;
+    procesandoCola = true;
+    var hechas = 0;
+    while (cola.length) {
+      var p = cola.shift();
+      if (p.quitada) continue;
+      hechas += 1;
+      try {
+        var totalAhora = hechas + cola.length;
+        p.procesada = await window.FondoAmelio.procesar(p.original, function (txt) {
+          mostrarEstado("Foto " + hechas + " de " + totalAhora + ": " + txt);
+        });
+        p.urlProcesada = URL.createObjectURL(p.procesada);
+        p.estado = "listo";
+      } catch (e) {
+        console.warn("[fondo-amelio]", e);
+        p.estado = "error";
+      }
+      renderFotos();
+    }
+    procesandoCola = false;
+    mostrarEstado("");
     renderFotos();
   }
 
-  function subirFotos(files) {
-    var label = $("#upload-label");
-    label.textContent = "Subiendo " + files.length + " foto(s)…";
+  function subirNuevas() {
+    if (!pendientes.length || hayProcesando()) return;
+    var btn = $("#btn-subir-nuevas");
+    btn.disabled = true;
+    btn.textContent = "Subiendo…";
     var siguienteOrden = fotosActuales.length ? Math.max.apply(null, fotosActuales.map(function (f) { return f.orden; })) + 1 : 0;
-
-    var promesas = Array.prototype.map.call(files, function (file, i) {
-      return VehiculosRepo.subirFoto(vehiculoId, file, siguienteOrden + i);
+    var ordenadas = pendientes.slice().sort(function (a, b) { return a.orden - b.orden; });
+    var promesas = ordenadas.map(function (p, i) {
+      return VehiculosRepo.subirFoto(vehiculoId, archivoFinal(p), siguienteOrden + i);
     });
-
     Promise.all(promesas)
       .then(function (nuevas) {
         fotosActuales = fotosActuales.concat(nuevas);
-        label.textContent = "Hacé clic para elegir fotos (podés elegir varias)";
+        ordenadas.forEach(liberar);
+        pendientes = [];
         renderFotos();
       })
       .catch(function (e) {
-        label.textContent = "Hacé clic para elegir fotos (podés elegir varias)";
         alert("No se pudieron subir todas las fotos: " + (e.message || e));
+        renderFotos();
       });
   }
 
@@ -217,6 +301,13 @@
       return;
     }
 
+    if (hayProcesando()) {
+      btn.disabled = false;
+      btn.textContent = "Guardar";
+      alert("Esperá unos segundos: todavía se están preparando las fotos con el fondo Amelio.");
+      return;
+    }
+
     VehiculosRepo.crear(datos)
       .then(function (fila) {
         if (!pendientes.length) {
@@ -225,7 +316,7 @@
         }
         btn.textContent = "Subiendo fotos…";
         var ordenadas = pendientes.slice().sort(function (a, b) { return a.orden - b.orden; });
-        var promesas = ordenadas.map(function (p, i) { return VehiculosRepo.subirFoto(fila.id, p.file, i); });
+        var promesas = ordenadas.map(function (p, i) { return VehiculosRepo.subirFoto(fila.id, archivoFinal(p), i); });
         return Promise.all(promesas)
           .then(function () {
             window.location.href = "admin-vehiculo-form.html?id=" + fila.id;
@@ -258,13 +349,16 @@
       safe(Admin.initLogout, "initLogout");
       safe(cargarSiExiste, "cargarSiExiste");
       $("#vehiculo-form").addEventListener("submit", function (e) { safe(function () { guardar(e); }, "guardar"); });
+      var toggle = $("#f-fondo-amelio");
+      try { if (localStorage.getItem("ao-fondo-amelio") === "0") toggle.checked = false; } catch (err) { /* nada */ }
+      if (!window.FondoAmelio) { toggle.checked = false; toggle.disabled = true; }
+      toggle.addEventListener("change", function () {
+        try { localStorage.setItem("ao-fondo-amelio", toggle.checked ? "1" : "0"); } catch (err) { /* nada */ }
+      });
+      $("#btn-subir-nuevas").addEventListener("click", function () { safe(subirNuevas, "subirNuevas"); });
       $("#f-fotos-input").addEventListener("change", function (e) {
         if (!e.target.files.length) return;
-        if (vehiculoId) {
-          subirFotos(e.target.files);
-        } else {
-          agregarPendientes(e.target.files);
-        }
+        agregarPendientes(e.target.files);
         e.target.value = "";
       });
       if (window.lucide) window.lucide.createIcons();

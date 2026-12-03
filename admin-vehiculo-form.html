@@ -117,12 +117,29 @@
       <h2 class="font-display text-base font-bold text-slate-900">Fotos</h2>
       <p id="fotos-desc" class="mt-1 text-sm text-slate-500">La primera foto (marcada con ★) es la que se ve en el catálogo. Usá las flechas para reordenar. Podés elegirlas ya mismo: si todavía no guardaste, se suben apenas hagas clic en "Guardar".</p>
 
+      <label class="mt-4 flex cursor-pointer items-start gap-3 rounded-lg border border-slate-200 bg-slate-50 p-3 text-sm">
+        <input type="checkbox" id="f-fondo-amelio" checked class="mt-0.5 h-4 w-4 rounded border-slate-300 text-orange-500 focus:ring-orange-500" />
+        <span>
+          <span class="font-semibold text-slate-800">Poner el fondo Amelio automáticamente</span>
+          <span class="mt-0.5 block text-slate-500">Recorta el auto y lo pone sobre el fondo azul con el logo. Ideal para fotos del auto entero. Para fotos del interior o de detalles (gomas, tapizado) destildalo, o tocá "Usar original" en esa foto. La primera vez tarda un poco más porque se descarga la herramienta (unos 45 MB).</span>
+        </span>
+      </label>
+
       <label class="mt-4 flex cursor-pointer items-center justify-center gap-2 rounded-lg border-2 border-dashed border-slate-300 px-4 py-6 text-sm font-medium text-slate-500 hover:border-orange-400 hover:text-orange-600">
         <span id="upload-label">Hacé clic para elegir fotos (podés elegir varias)</span>
         <input type="file" id="f-fotos-input" accept="image/*" multiple class="hidden" />
       </label>
 
+      <p id="fondo-estado" class="mt-3 hidden text-sm font-medium text-orange-600"></p>
+
       <div id="fotos-grid" class="mt-5 grid grid-cols-2 gap-4 sm:grid-cols-3 md:grid-cols-4"></div>
+
+      <div id="nuevas-wrap" class="mt-8 hidden border-t border-slate-200 pt-6">
+        <h3 class="text-sm font-bold text-slate-900">Fotos nuevas (todavía sin subir)</h3>
+        <p class="mt-1 text-sm text-slate-500">Revisalas y tocá "Subir fotos" para agregarlas al auto.</p>
+        <div id="nuevas-grid" class="mt-4 grid grid-cols-2 gap-4 sm:grid-cols-3 md:grid-cols-4"></div>
+        <button type="button" id="btn-subir-nuevas" class="mt-4 rounded-lg bg-orange-500 px-5 py-2.5 text-sm font-semibold text-white transition hover:bg-orange-600 disabled:cursor-not-allowed disabled:opacity-60">Subir fotos</button>
+      </div>
     </section>
   </main>
 
@@ -131,6 +148,7 @@
   <script defer src="supabase-client.js"></script>
   <script defer src="vehiculos-repo.js"></script>
   <script defer src="admin-common.js"></script>
-  <script defer src="admin-vehiculo-form-page.js?v=20260827"></script>
+  <script defer src="fondo-amelio.js?v=20261203"></script>
+  <script defer src="admin-vehiculo-form-page.js?v=20261203"></script>
 </body>
 </html>
