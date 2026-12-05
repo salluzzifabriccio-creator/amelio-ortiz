@@ -107,6 +107,13 @@
         return Promise.resolve(borrarStorage);
       })
       .then(function () {
+        // si tenía video, también se borra de Cloudflare (si falla no frena el borrado)
+        return sb.from("vehiculos").select("video_url").eq("id", id).maybeSingle().then(function (r) {
+          var url = r && r.data && r.data.video_url;
+          if (url && window.VideosAmelio) return window.VideosAmelio.borrar(url);
+        }).catch(function () { /* nada */ });
+      })
+      .then(function () {
         return sb.from("vehiculos").delete().eq("id", id);
       })
       .then(function (res) {

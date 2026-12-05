@@ -46,6 +46,13 @@
   }
 
   function render(v) {
+    try {
+      var vw = $("#vd-video-wrap"), vv = $("#vd-video");
+      if (vw && vv) {
+        if (v.video_url) { vv.setAttribute("src", v.video_url); vw.classList.remove("hidden"); }
+        else { vv.removeAttribute("src"); vw.classList.add("hidden"); }
+      }
+    } catch (e) { console.warn("[vehiculo-detalle] video", e); }
     var nombre = v.marca + " " + v.modelo + " " + v.anio;
     tituloActual = nombre;
     document.getElementById("page-title-tag").textContent = nombre + " | Amelio Ortiz";

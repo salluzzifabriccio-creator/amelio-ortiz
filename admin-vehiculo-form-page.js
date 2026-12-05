@@ -44,11 +44,14 @@
     fotosActuales = v.fotos || [];
     fotoPortadaId = v.foto_portada_id;
     renderFotos();
+    videoUrl = v.video_url || null;
+    videoInicial = videoUrl;
+    renderVideo();
   }
 
   function leerForm() {
     var cats = $$("#f-categorias input[type=checkbox]").filter(function (cb) { return cb.checked; }).map(function (cb) { return cb.value; });
-    return {
+    var datos = {
       tipo: $("#f-tipo").value,
       estado: $("#f-estado").value,
       marca: $("#f-marca").value.trim(),
@@ -62,6 +65,71 @@
       descripcion: $("#f-descripcion").value.trim() || null,
       categorias: cats,
     };
+    // solo se manda si se usó el video (así sigue andando aunque la columna todavía no exista)
+    if (videoUrl || videoInicial) datos.video_url = videoUrl;
+    return datos;
+  }
+
+  // ---------- Video ----------
+  var videoUrl = null;
+  var videoInicial = null;
+  var subiendoVideo = false;
+
+  function renderVideo() {
+    var tiene = !!videoUrl;
+    $("#video-actual").classList.toggle("hidden", !tiene);
+    $("#video-elegir").classList.toggle("hidden", tiene || subiendoVideo);
+    var prev = $("#video-preview");
+    if (tiene && prev.getAttribute("src") !== videoUrl) prev.setAttribute("src", videoUrl);
+    if (!tiene) prev.removeAttribute("src");
+  }
+
+  function guardarVideoEnBase() {
+    // Si el auto ya existe, se guarda en el momento (no hace falta tocar "Guardar").
+    if (!vehiculoId) return Promise.resolve();
+    return VehiculosRepo.actualizar(vehiculoId, { video_url: videoUrl });
+  }
+
+  function elegirVideo(file) {
+    if (!window.VideosAmelio) { alert("No se pudo cargar el módulo de videos. Recargá la página."); return; }
+    subiendoVideo = true;
+    renderVideo();
+    $("#video-progreso").classList.remove("hidden");
+    $("#video-barra").style.width = "0%";
+    $("#video-estado").textContent = "Subiendo video… 0%";
+    var anterior = videoUrl;
+    VideosAmelio.subir(file, function (pct) {
+      $("#video-barra").style.width = pct + "%";
+      $("#video-estado").textContent = pct < 100 ? "Subiendo video… " + pct + "%" : "Terminando…";
+    })
+      .then(function (url) {
+        videoUrl = url;
+        return guardarVideoEnBase().then(function () {
+          if (anterior && anterior !== url) VideosAmelio.borrar(anterior);
+        });
+      })
+      .then(function () {
+        $("#video-estado").textContent = "Video subido ✔";
+        setTimeout(function () { $("#video-progreso").classList.add("hidden"); }, 2500);
+      })
+      .catch(function (e) {
+        $("#video-estado").textContent = "";
+        $("#video-progreso").classList.add("hidden");
+        alert(e.message || "No se pudo subir el video.");
+      })
+      .then(function () {
+        subiendoVideo = false;
+        renderVideo();
+      });
+  }
+
+  function quitarVideo() {
+    if (!videoUrl || !confirm("¿Quitar el video de este auto?")) return;
+    var anterior = videoUrl;
+    videoUrl = null;
+    guardarVideoEnBase()
+      .then(function () { VideosAmelio.borrar(anterior); renderVideo(); })
+      .catch(function (e) { videoUrl = anterior; renderVideo(); alert("No se pudo quitar: " + (e.message || e)); });
   }
 
   function renderFotos() {
@@ -303,6 +371,12 @@
       return;
     }
 
+    if (subiendoVideo) {
+      btn.disabled = false;
+      btn.textContent = "Guardar";
+      alert("Esperá a que termine de subir el video.");
+      return;
+    }
     if (hayProcesando()) {
       btn.disabled = false;
       btn.textContent = "Guardar";
@@ -371,6 +445,12 @@
         try { localStorage.setItem("ao-fondo-amelio", toggle.checked ? "1" : "0"); } catch (err) { /* nada */ }
       });
       $("#btn-subir-nuevas").addEventListener("click", function () { safe(subirNuevas, "subirNuevas"); });
+      $("#f-video-input").addEventListener("change", function (e) {
+        var file = e.target.files && e.target.files[0];
+        e.target.value = "";
+        if (file) safe(function () { elegirVideo(file); }, "elegirVideo");
+      });
+      $("#btn-quitar-video").addEventListener("click", function () { safe(quitarVideo, "quitarVideo"); });
       $("#f-fotos-input").addEventListener("change", function (e) {
         if (!e.target.files.length) return;
         agregarPendientes(e.target.files);
