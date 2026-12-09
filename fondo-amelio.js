@@ -245,10 +245,10 @@
     var lp = prepararLogoPared(logo);
     if (lp) {
       var altoFuente = lp.height * 0.68;
-      var lw = W * 0.5, lh = lw * (altoFuente / lp.width);
+      var lw = W * 0.84, lh = lw * (altoFuente / lp.width);
       ctx.save();
-      ctx.globalAlpha = 0.95;
-      ctx.drawImage(lp, 0, 0, lp.width, altoFuente, (W - lw) / 2, horizonte * 0.08, lw, lh);
+      ctx.globalAlpha = 1;
+      ctx.drawImage(lp, 0, 0, lp.width, altoFuente, (W - lw) / 2, H * 0.085, lw, lh);
       ctx.restore();
     }
 
@@ -348,7 +348,7 @@
     var piso = Math.round(H * 0.86);
     dibujarFondo(ctx, horizonte, logo);
 
-    var esc = Math.min((W * 0.92) / auto.width, (H * 0.62) / auto.height);
+    var esc = Math.min((W * 0.8) / auto.width, (H * 0.56) / auto.height);
     var dw = auto.width * esc, dh = auto.height * esc;
     var dx = (W - dw) / 2, dy = piso - dh;
 
