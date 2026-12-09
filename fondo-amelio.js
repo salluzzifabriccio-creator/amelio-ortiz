@@ -1,64 +1,41 @@
 /*
  * Fondo Amelio: recorta el auto de la foto y lo pone sobre un fondo de la marca.
- * Todo corre en el navegador (gratis, sin servidores ni apps pagas).
- *  - Recorte: modelo ormbg (licencia Apache-2.0) con Transformers.js (Apache-2.0).
- *  - La primera vez descarga el modelo (~44 MB); después queda guardado en el navegador.
+ *  - Recorte: Cloudflare Images (segment=foreground, modelo BiRefNet) a través del Worker de Amelio.
+ *    Es gratis hasta 5.000 fotos por mes y no traba el celular.
+ *  - Si la foto es de un detalle (interior, motor, rueda) o el recorte sale raro, queda la original.
  * Uso: FondoAmelio.procesar(file, onEstado) -> Promise<File>
+ *      Si no conviene poner fondo, rechaza con un error que tiene .motivo ("detalle" | "recorte").
  */
 (function () {
   "use strict";
 
-  var LIB_URL = window.FONDO_AMELIO_LIB || "https://cdn.jsdelivr.net/npm/@huggingface/transformers@4.3.1/dist/transformers.min.js";
-  var MODELO = window.FONDO_AMELIO_MODELO || "onnx-community/ormbg-ONNX";
+  var URL_RECORTE = (window.AO_VIDEOS_URL || "https://videos.amelioortizautos.com") + "/recortar";
   var LOGO_URL = "img/logo-transparente.webp";
   var ANCHO = 1600;
   var ALTO = 1200; // 4:3, igual que las tarjetas del catálogo
-  // En celulares la memoria es limitada (Safari de iPhone recarga la página si se pasa).
   var ES_IOS = /iPad|iPhone|iPod/.test(navigator.userAgent) || (navigator.platform === "MacIntel" && navigator.maxTouchPoints > 1);
   var ES_MOVIL = ES_IOS || /Android|Mobile/i.test(navigator.userAgent);
-  var MAX_LADO = ES_MOVIL ? 1280 : 2000; // achica fotos muy grandes antes de procesar
-  var LADO_MODELO = 1024; // el recorte trabaja a esta medida
+  var MAX_LADO = ES_MOVIL ? 1600 : 2000; // achica fotos muy grandes antes de mandarlas
 
-  var cargando = null; // promesa del modelo (se carga una sola vez)
   var logoImg = null;
 
   function estado(cb, texto) {
     try { if (cb) cb(texto); } catch (e) { /* nada */ }
   }
 
-  function cargarModelo(onEstado) {
-    if (cargando) return cargando;
-    cargando = (async function () {
-      estado(onEstado, "Preparando la herramienta…");
-      var T = await import(LIB_URL);
-      if (window.FONDO_AMELIO_WASM) T.env.backends.onnx.wasm.wasmPaths = window.FONDO_AMELIO_WASM;
-      if (ES_MOVIL) { try { T.env.backends.onnx.wasm.numThreads = 1; } catch (e) { /* nada */ } }
-      var progreso = function (p) {
-        if (p && p.status === "progress" && p.file && /onnx/.test(p.file) && p.total) {
-          estado(onEstado, "Descargando la herramienta (solo la primera vez): " + Math.round((p.loaded / p.total) * 100) + "%");
-        }
-      };
-      var device = "wasm";
-      try {
-        // En iPhone la placa de video comparte memoria y Safari se cierra: usamos siempre el modo liviano.
-        if (!ES_IOS && navigator.gpu && (await navigator.gpu.requestAdapter())) device = "webgpu";
-      } catch (e) { device = "wasm"; }
-      var modelo;
-      try {
-        modelo = await T.AutoModel.from_pretrained(MODELO, { dtype: window.FONDO_AMELIO_DTYPE || "uint8", device: device, progress_callback: progreso });
-      } catch (e) {
-        if (device === "webgpu") {
-          console.warn("[fondo-amelio] WebGPU falló, uso WASM", e);
-          modelo = await T.AutoModel.from_pretrained(MODELO, { dtype: window.FONDO_AMELIO_DTYPE || "uint8", device: "wasm", progress_callback: progreso });
-        } else {
-          throw e;
-        }
-      }
-      var procesador = await T.AutoProcessor.from_pretrained(MODELO);
-      return { T: T, modelo: modelo, procesador: procesador, device: device };
-    })();
-    cargando.catch(function () { cargando = null; }); // si falló, permitir reintentar
-    return cargando;
+  function noConviene(motivo, texto) {
+    var e = new Error(texto);
+    e.motivo = motivo;
+    return e;
+  }
+
+  async function token() {
+    var sb = window.__SUPABASE__;
+    if (!sb || !sb.auth) throw new Error("No hay sesión del admin");
+    var r = await sb.auth.getSession();
+    var t = r && r.data && r.data.session && r.data.session.access_token;
+    if (!t) throw new Error("La sesión venció: volvé a entrar al admin");
+    return t;
   }
 
   function cargarLogo() {
@@ -89,15 +66,16 @@
     });
   }
 
-  // Deja solo la figura principal: borra manchas sueltas (restos de otros autos, carteles, etc.).
-  function limpiarMascara(md, w, h, canales) {
+  // Se queda con la figura principal: borra manchas sueltas (otros autos, carteles, etc.).
+  // alfa: Uint8ClampedArray (RGBA) — trabaja sobre el canal 3.
+  function limpiarMascara(px, w, h) {
     var paso = Math.max(1, Math.ceil(Math.max(w, h) / 400));
     var gw = Math.ceil(w / paso), gh = Math.ceil(h / paso);
     var lleno = new Uint8Array(gw * gh);
     var gx, gy;
     for (gy = 0; gy < gh; gy++) {
       for (gx = 0; gx < gw; gx++) {
-        lleno[gy * gw + gx] = md[((gy * paso) * w + gx * paso) * canales] > 110 ? 1 : 0;
+        lleno[gy * gw + gx] = px[((gy * paso) * w + gx * paso) * 4 + 3] > 110 ? 1 : 0;
       }
     }
     var etiqueta = new Int32Array(gw * gh);
@@ -122,94 +100,105 @@
       }
       areas.push(area);
     }
-    if (n <= 1) return;
-    var mayor = 0;
-    for (var k = 1; k <= n; k++) if (areas[k] > mayor) mayor = areas[k];
+    var total = 0, mayor = 0;
+    for (var k = 1; k <= n; k++) { total += areas[k]; if (areas[k] > mayor) mayor = areas[k]; }
+    var info = { piezas: n, partePrincipal: total ? mayor / total : 0 };
+    if (n <= 1) return info;
     var conservar = new Uint8Array(n + 1);
     for (k = 1; k <= n; k++) conservar[k] = areas[k] >= mayor * 0.25 ? 1 : 0;
-    // borrar en la máscara real lo que cae en celdas de manchas descartadas
     for (var y2 = 0; y2 < h; y2++) {
       var fy = Math.min(gh - 1, Math.floor(y2 / paso));
       for (var x2 = 0; x2 < w; x2++) {
-        var e = etiqueta[fy * gw + Math.min(gw - 1, Math.floor(x2 / paso))];
-        if (e && !conservar[e]) md[(y2 * w + x2) * canales] = 0;
+        var fx = Math.min(gw - 1, Math.floor(x2 / paso));
+        var e = etiqueta[fy * gw + fx];
+        if (e && !conservar[e]) px[(y2 * w + x2) * 4 + 3] = 0;
         else if (!e) {
-          // celda vacía: solo dejamos bordes suaves si tocan la figura principal
           var vecino = 0;
           for (var dy = -1; dy <= 1 && !vecino; dy++) for (var dx = -1; dx <= 1; dx++) {
-            var cy = fy + dy, cx = Math.floor(x2 / paso) + dx;
+            var cy = fy + dy, cx = fx + dx;
             if (cy < 0 || cx < 0 || cy >= gh || cx >= gw) continue;
             var ee = etiqueta[cy * gw + cx];
             if (ee && conservar[ee]) { vecino = 1; break; }
           }
-          if (!vecino) md[(y2 * w + x2) * canales] = 0;
+          if (!vecino) px[(y2 * w + x2) * 4 + 3] = 0;
         }
       }
     }
+    return info;
+  }
+
+  // Cuánto del borde de la foto toca el auto (0..1) en cada lado.
+  function bordes(px, w, h) {
+    function lado(n, idx) {
+      var c = 0;
+      for (var i = 0; i < n; i++) if (px[idx(i) * 4 + 3] > 140) c++;
+      return c / n;
+    }
+    return {
+      arriba: lado(w, function (x) { return 2 * w + x; }),
+      abajo: lado(w, function (x) { return (h - 3) * w + x; }),
+      izq: lado(h, function (y) { return y * w + 2; }),
+      der: lado(h, function (y) { return y * w + (w - 3); }),
+    };
   }
 
   // Devuelve un canvas con el auto recortado (fondo transparente) y ajustado a su contorno.
   async function recortar(foto, onEstado) {
-    var m = await cargarModelo(onEstado);
     estado(onEstado, "Recortando el auto…");
-    // Copia chica para el recorte (sin pasar por PNG: ahorra memoria)
-    var escM = Math.min(1, LADO_MODELO / Math.max(foto.width, foto.height));
-    var chica = document.createElement("canvas");
-    chica.width = Math.max(1, Math.round(foto.width * escM));
-    chica.height = Math.max(1, Math.round(foto.height * escM));
-    chica.getContext("2d").drawImage(foto, 0, 0, chica.width, chica.height);
-    var idChica = chica.getContext("2d").getImageData(0, 0, chica.width, chica.height);
-    var imagen = new m.T.RawImage(new Uint8ClampedArray(idChica.data.buffer), chica.width, chica.height, 4).rgb();
-    idChica = null;
-    chica.width = chica.height = 0;
-    var entrada = await m.procesador(imagen);
-    var nombreEntrada = "input_image";
-    try { nombreEntrada = m.modelo.sessions.model.inputNames[0] || nombreEntrada; } catch (e) { /* nada */ }
-    var entradas = {};
-    entradas[nombreEntrada] = entrada.pixel_values;
-    var salida = await m.modelo(entradas);
-    var t = salida.output_image || salida[Object.keys(salida)[0]];
-    t = t[0];
-    // Algunos modelos devuelven "logits" (hay que pasarlos a 0..1), otros ya vienen en 0..1.
-    var d = t.data, min = Infinity, max = -Infinity;
-    for (var k = 0; k < d.length; k += 97) { if (d[k] < min) min = d[k]; if (d[k] > max) max = d[k]; }
-    if (min < -0.01 || max > 1.01) t = t.sigmoid();
-    var tensor = t.mul(255).to("uint8");
-    try { if (entrada.pixel_values.dispose) entrada.pixel_values.dispose(); } catch (e) { /* nada */ }
-    var mascara = await m.T.RawImage.fromTensor(tensor).resize(foto.width, foto.height);
-    var md = mascara.data;
-    var canales = mascara.channels || 1;
-
-    limpiarMascara(md, foto.width, foto.height, canales);
-
-    var ctx = foto.getContext("2d");
-    var datos = ctx.getImageData(0, 0, foto.width, foto.height);
+    var envio = await canvasABlob(foto, "image/jpeg", 0.9);
+    var t = await token();
+    var res;
+    try {
+      res = await fetch(URL_RECORTE, { method: "POST", headers: { Authorization: "Bearer " + t, "Content-Type": "image/jpeg" }, body: envio });
+    } catch (e) {
+      throw new Error("Sin conexión con el recortador");
+    }
+    if (!res.ok) {
+      var msg = "El recortador respondió " + res.status;
+      try { var j = await res.json(); if (j && j.error) msg = j.error; } catch (e) { /* nada */ }
+      throw new Error(msg);
+    }
+    var png = await res.blob();
+    var bmp = await createImageBitmap(png);
+    var w = bmp.width, h = bmp.height;
+    var c = document.createElement("canvas");
+    c.width = w; c.height = h;
+    var ctx = c.getContext("2d");
+    ctx.drawImage(bmp, 0, 0);
+    if (bmp.close) bmp.close();
+    var datos = ctx.getImageData(0, 0, w, h);
     var px = datos.data;
-    var minX = foto.width, minY = foto.height, maxX = -1, maxY = -1;
-    for (var y = 0; y < foto.height; y++) {
-      for (var x = 0; x < foto.width; x++) {
-        var i = y * foto.width + x;
-        var a = md[i * canales];
-        // borde un poco más definido
-        a = Math.max(0, Math.min(255, Math.round((a - 40) * 1.25)));
-        px[i * 4 + 3] = a;
-        if (a > 60) {
+
+    var info = limpiarMascara(px, w, h);
+    var minX = w, minY = h, maxX = -1, maxY = -1, opacos = 0;
+    for (var y = 0; y < h; y++) {
+      for (var x = 0; x < w; x++) {
+        if (px[(y * w + x) * 4 + 3] > 60) {
+          opacos++;
           if (x < minX) minX = x; if (x > maxX) maxX = x;
           if (y < minY) minY = y; if (y > maxY) maxY = y;
         }
       }
     }
-    if (maxX < 0 || (maxX - minX) * (maxY - minY) < foto.width * foto.height * 0.03) {
-      throw new Error("No se encontró un vehículo claro en la foto");
+    var b = bordes(px, w, h);
+    var cubre = opacos / (w * h);
+    var cajaAncho = (maxX - minX + 1) / w;
+    // Reglas para no arruinar fotos que no son del auto entero:
+    if (maxX < 0 || cubre < 0.04 || cajaAncho < 0.25) throw noConviene("recorte", "No se encontró el auto entero");
+    if (b.arriba > 0.12 || b.izq > 0.2 || b.der > 0.2 || b.abajo > 0.45 || cubre > 0.72) {
+      throw noConviene("detalle", "Es una foto de cerca o el auto sale cortado");
     }
+    if (info.partePrincipal < 0.8) throw noConviene("recorte", "El recorte salió en pedazos");
+
     ctx.putImageData(datos, 0, 0);
     var pad = 4;
     minX = Math.max(0, minX - pad); minY = Math.max(0, minY - pad);
-    maxX = Math.min(foto.width - 1, maxX + pad); maxY = Math.min(foto.height - 1, maxY + pad);
+    maxX = Math.min(w - 1, maxX + pad); maxY = Math.min(h - 1, maxY + pad);
     var rec = document.createElement("canvas");
     rec.width = maxX - minX + 1;
     rec.height = maxY - minY + 1;
-    rec.getContext("2d").drawImage(foto, minX, minY, rec.width, rec.height, 0, 0, rec.width, rec.height);
+    rec.getContext("2d").drawImage(c, minX, minY, rec.width, rec.height, 0, 0, rec.width, rec.height);
+    c.width = c.height = 0;
     return rec;
   }
 
@@ -256,10 +245,10 @@
     var lp = prepararLogoPared(logo);
     if (lp) {
       var altoFuente = lp.height * 0.68;
-      var lw = W * 0.74, lh = lw * (altoFuente / lp.width);
+      var lw = W * 0.5, lh = lw * (altoFuente / lp.width);
       ctx.save();
       ctx.globalAlpha = 0.95;
-      ctx.drawImage(lp, 0, 0, lp.width, altoFuente, (W - lw) / 2, horizonte * 0.14, lw, lh);
+      ctx.drawImage(lp, 0, 0, lp.width, altoFuente, (W - lw) / 2, horizonte * 0.08, lw, lh);
       ctx.restore();
     }
 
@@ -359,7 +348,7 @@
     var piso = Math.round(H * 0.86);
     dibujarFondo(ctx, horizonte, logo);
 
-    var esc = Math.min((W * 0.88) / auto.width, (H * 0.56) / auto.height);
+    var esc = Math.min((W * 0.92) / auto.width, (H * 0.62) / auto.height);
     var dw = auto.width * esc, dh = auto.height * esc;
     var dx = (W - dw) / 2, dy = piso - dh;
 
@@ -408,6 +397,6 @@
 
   window.FondoAmelio = {
     procesar: procesar,
-    precargar: function (onEstado) { return cargarModelo(onEstado); },
+    precargar: function () { return Promise.resolve(); },
   };
 })();

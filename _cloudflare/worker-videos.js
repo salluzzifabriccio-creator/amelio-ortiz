@@ -10,6 +10,10 @@
  *   GET    /v/<clave>   → reproduce el video (soporta adelantar/atrasar)        [público]
  *   POST   /subir       → sube un video (body = archivo)                        [requiere login del admin]
  *   DELETE /v/<clave>   → borra un video                                         [requiere login del admin]
+ *   POST   /recortar    → saca el fondo de una foto (devuelve PNG transparente)  [requiere login del admin]
+ *   GET    /tmp/<clave> → copia temporal de la foto que lee Cloudflare Images para recortar
+ *
+ * El recorte usa Cloudflare Images (segment=foreground, modelo BiRefNet). Plan gratis: 5.000 por mes, sin cobro extra.
  */
 
 const ORIGENES = [
@@ -88,6 +92,46 @@ async function servir(request, env, clave) {
   return new Response(request.method === "HEAD" ? null : obj.body, { status: 200, headers });
 }
 
+const TIPOS_FOTO = { "image/jpeg": "jpg", "image/png": "png", "image/webp": "webp" };
+const MAX_FOTO = 15 * 1024 * 1024;
+
+// Guarda la foto un momento en R2, se la pasa a Cloudflare Images para sacarle el fondo y la borra.
+async function recortarFoto(request, env, ctx) {
+  if (!(await usuarioValido(request, env))) return json(request, 401, { error: "Tenés que estar logueado en el admin." });
+  const tipo = (request.headers.get("Content-Type") || "").split(";")[0].trim().toLowerCase();
+  if (!TIPOS_FOTO[tipo]) return json(request, 415, { error: "Formato de foto no soportado." });
+  const datos = await request.arrayBuffer();
+  if (!datos.byteLength || datos.byteLength > MAX_FOTO) return json(request, 413, { error: "La foto es muy pesada." });
+  const clave = crypto.randomUUID() + "." + TIPOS_FOTO[tipo];
+  await env.VIDEOS.put("tmp/" + clave, datos, { httpMetadata: { contentType: tipo } });
+  try {
+    const origen = new URL(request.url).origin;
+    const res = await fetch(origen + "/tmp/" + clave, {
+      cf: { image: { segment: "foreground", format: "png", fit: "scale-down", width: 2000, height: 2000 } },
+    });
+    const tipoRes = res.headers.get("Content-Type") || "";
+    if (!res.ok || tipoRes.indexOf("image/png") !== 0) {
+      const detalle = res.ok ? "respuesta " + tipoRes : "estado " + res.status;
+      return json(request, 502, { error: "No se pudo recortar (" + detalle + ")." });
+    }
+    const headers = new Headers(cors(request));
+    headers.set("Content-Type", "image/png");
+    headers.set("Cache-Control", "no-store");
+    return new Response(res.body, { status: 200, headers });
+  } finally {
+    ctx.waitUntil(new Promise((r) => setTimeout(r, 20000)).then(() => env.VIDEOS.delete("tmp/" + clave)));
+  }
+}
+
+async function servirTemporal(env, clave) {
+  const obj = await env.VIDEOS.get("tmp/" + clave);
+  if (!obj) return new Response("No encontrado", { status: 404 });
+  const headers = new Headers();
+  obj.writeHttpMetadata(headers);
+  headers.set("Cache-Control", "no-store");
+  return new Response(obj.body, { headers });
+}
+
 async function borrar(request, env, clave) {
   if (!(await usuarioValido(request, env))) return json(request, 401, { error: "Tenés que estar logueado en el admin." });
   await env.VIDEOS.delete(clave);
@@ -95,11 +139,14 @@ async function borrar(request, env, clave) {
 }
 
 export default {
-  async fetch(request, env) {
+  async fetch(request, env, ctx) {
     try {
       const url = new URL(request.url);
       if (request.method === "OPTIONS") return new Response(null, { status: 204, headers: cors(request) });
       if (url.pathname === "/subir" && request.method === "POST") return await subir(request, env);
+      if (url.pathname === "/recortar" && request.method === "POST") return await recortarFoto(request, env, ctx);
+      const t = url.pathname.match(/^\/tmp\/([a-f0-9-]{36}\.(?:jpg|png|webp))$/);
+      if (t && (request.method === "GET" || request.method === "HEAD")) return await servirTemporal(env, t[1]);
       const m = url.pathname.match(/^\/v\/([a-f0-9-]{36}\.[a-z0-9]{2,4})$/);
       if (m) {
         if (request.method === "GET" || request.method === "HEAD") return await servir(request, env, m[1]);

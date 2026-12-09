@@ -188,7 +188,10 @@
         cambio = '<button type="button" class="btn-version-p block w-full border-t border-slate-100 bg-slate-50 py-1 text-[11px] font-semibold text-orange-600 hover:bg-orange-50" data-id="' + p.id + '">' +
           (p.usarOriginal ? "Usar fondo Amelio" : "Usar original") + "</button>";
       } else if (p.estado === "error") {
-        cambio = '<p class="border-t border-slate-100 bg-amber-50 px-1.5 py-1 text-[10px] leading-tight text-amber-700">No se pudo recortar: se sube la original</p>';
+        var textoMotivo = p.motivo === "detalle" ? "Foto de detalle: va original"
+          : p.motivo === "recorte" ? "No se recortó bien: va original"
+          : "No se pudo poner el fondo: va original";
+        cambio = '<p class="border-t border-slate-100 bg-amber-50 px-1.5 py-1 text-[10px] leading-tight text-amber-700">' + textoMotivo + "</p>";
       }
       return (
         '<div class="relative overflow-hidden rounded-lg border ' + (esPortada ? "border-orange-400 ring-2 ring-orange-300" : "border-slate-200") + '">' +
@@ -314,6 +317,7 @@
       } catch (e) {
         console.warn("[fondo-amelio]", e);
         p.estado = "error";
+        p.motivo = e && e.motivo ? e.motivo : "falla";
       }
       try { localStorage.removeItem("ao-fondo-en-curso"); } catch (err) { /* nada */ }
       renderFotos();
