@@ -1,5 +1,19 @@
 (function () {
   "use strict";
+
+  // Kilómetros: se escriben con o sin puntos (85.000 o 85000) y se guardan como número entero.
+  function leerKm(texto) {
+    var solo = String(texto || "").replace(/[^0-9]/g, "");
+    return solo === "" ? null : Number(solo);
+  }
+  function formatearKm(n) {
+    return n == null || n === "" ? "" : Number(n).toLocaleString("es-AR", { maximumFractionDigits: 0 });
+  }
+  document.addEventListener("input", function (e) {
+    if (!e.target || e.target.id !== "f-km") return;
+    var n = leerKm(e.target.value);
+    e.target.value = n == null ? "" : formatearKm(n);
+  });
   var $ = Admin.$, $$ = Admin.$$, safe = Admin.safe;
   var vehiculoId = new URLSearchParams(window.location.search).get("id");
   var fotosActuales = []; // fotos ya subidas (modo edición)
@@ -33,7 +47,7 @@
     $("#f-marca").value = v.marca;
     $("#f-modelo").value = v.modelo;
     $("#f-anio").value = v.anio;
-    $("#f-km").value = v.kilometraje != null ? v.kilometraje : "";
+    $("#f-km").value = v.kilometraje != null ? formatearKm(v.kilometraje) : "";
     $("#f-precio").value = v.precio != null ? v.precio : "";
     $("#f-moneda").value = v.moneda || "ARS";
     $("#f-combustible").value = v.combustible || "";
@@ -57,7 +71,7 @@
       marca: $("#f-marca").value.trim(),
       modelo: $("#f-modelo").value.trim(),
       anio: Number($("#f-anio").value),
-      kilometraje: $("#f-km").value === "" ? null : Number($("#f-km").value),
+      kilometraje: leerKm($("#f-km").value),
       precio: $("#f-precio").value === "" ? null : Number($("#f-precio").value),
       moneda: $("#f-moneda").value,
       combustible: $("#f-combustible").value.trim() || null,
