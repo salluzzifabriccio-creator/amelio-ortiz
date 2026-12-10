@@ -123,14 +123,49 @@
   }
 
   // Sube una foto nueva para un vehículo. `file` es un File del input.
+  // Achica las fotos antes de subirlas (las del celular pesan 3-5 MB; así quedan en ~250 KB).
+  // Lado mayor 1600 px, JPEG calidad 0.82. Si algo falla, sube la original.
+  var LADO_MAX = 1600;
+  function achicarFoto(file) {
+    try {
+      if (!file || !/^image\//.test(file.type) || typeof createImageBitmap !== "function") return Promise.resolve(file);
+      return createImageBitmap(file, { imageOrientation: "from-image" })
+        .then(function (bmp) {
+          var esc = Math.min(1, LADO_MAX / Math.max(bmp.width, bmp.height));
+          if (esc === 1 && file.size < 600 * 1024) { if (bmp.close) bmp.close(); return file; }
+          var c = document.createElement("canvas");
+          c.width = Math.round(bmp.width * esc);
+          c.height = Math.round(bmp.height * esc);
+          var ctx = c.getContext("2d");
+          ctx.fillStyle = "#ffffff";
+          ctx.fillRect(0, 0, c.width, c.height);
+          ctx.drawImage(bmp, 0, 0, c.width, c.height);
+          if (bmp.close) bmp.close();
+          return new Promise(function (res) {
+            c.toBlob(function (blob) {
+              c.width = c.height = 0;
+              if (!blob || blob.size >= file.size) return res(file);
+              var nombre = (file.name || "foto").replace(/\.[^.]+$/, "") + ".jpg";
+              res(new File([blob], nombre, { type: "image/jpeg" }));
+            }, "image/jpeg", 0.82);
+          });
+        })
+        .catch(function () { return file; });
+    } catch (e) {
+      return Promise.resolve(file);
+    }
+  }
+
   function subirFoto(vehiculoId, file, orden) {
     var sb = getClient();
     if (!sb) return Promise.reject(new Error("Sin conexión a Supabase"));
-    var safeName = file.name.replace(/[^a-zA-Z0-9.\-_]/g, "-");
-    var path = vehiculoId + "/" + Date.now() + "-" + safeName;
-    return sb.storage
-      .from(BUCKET)
-      .upload(path, file, { cacheControl: "3600", upsert: false })
+    var path;
+    return achicarFoto(file)
+      .then(function (chica) {
+        var safeName = chica.name.replace(/[^a-zA-Z0-9.\-_]/g, "-");
+        path = vehiculoId + "/" + Date.now() + "-" + Math.random().toString(36).slice(2, 6) + "-" + safeName;
+        return sb.storage.from(BUCKET).upload(path, chica, { cacheControl: "31536000", upsert: false, contentType: chica.type || undefined });
+      })
       .then(function (res) {
         if (res.error) throw res.error;
         return sb
