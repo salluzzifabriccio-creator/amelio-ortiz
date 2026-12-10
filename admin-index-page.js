@@ -87,7 +87,18 @@
       });
   }
 
+  function mostrarGuardado() {
+    var nombre = new URLSearchParams(window.location.search).get("guardado");
+    if (nombre === null) return;
+    var aviso = document.getElementById("aviso-guardado");
+    if (!aviso) return;
+    aviso.textContent = "\u2713 Se guard\u00f3 " + (nombre || "el veh\u00edculo") + ". Para cargar otro, toc\u00e1 \u00ab+ Agregar veh\u00edculo\u00bb.";
+    aviso.classList.remove("hidden");
+    try { history.replaceState(null, "", "admin-index.html"); } catch (e) { /* nada */ }
+  }
+
   function boot() {
+    try { mostrarGuardado(); } catch (e) { /* nada */ }
     Admin.requireAuth(function () {
       safe(cargar, "cargar");
       safe(Admin.initLogout, "initLogout");

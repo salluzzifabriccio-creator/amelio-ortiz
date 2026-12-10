@@ -405,7 +405,7 @@
     VehiculosRepo.crear(datos)
       .then(function (fila) {
         if (!pendientes.length) {
-          window.location.href = "admin-vehiculo-form.html?id=" + fila.id;
+          window.location.href = "admin-index.html?guardado=" + encodeURIComponent(((datos.marca || "") + " " + (datos.modelo || "")).trim());
           return;
         }
         btn.textContent = "Subiendo fotos…";
@@ -413,11 +413,11 @@
         var promesas = ordenadas.map(function (p, i) { return VehiculosRepo.subirFoto(fila.id, archivoFinal(p), i); });
         return Promise.all(promesas)
           .then(function () {
-            window.location.href = "admin-vehiculo-form.html?id=" + fila.id;
+            window.location.href = "admin-index.html?guardado=" + encodeURIComponent(((datos.marca || "") + " " + (datos.modelo || "")).trim());
           })
           .catch(function (err) {
             alert('El vehículo se guardó, pero hubo un problema subiendo alguna foto: ' + (err.message || err) + ". Podés reintentar desde la edición.");
-            window.location.href = "admin-vehiculo-form.html?id=" + fila.id;
+            window.location.href = "admin-index.html?guardado=" + encodeURIComponent(((datos.marca || "") + " " + (datos.modelo || "")).trim());
           });
       })
       .catch(function (err) {
@@ -434,6 +434,7 @@
       .then(function (v) {
         if (!v) { alert("No se encontró el vehículo."); window.location.href = "admin-index.html"; return; }
         llenarForm(v);
+        $("#page-title").textContent = "Editando: " + [v.marca, v.modelo, v.anio].filter(Boolean).join(" ");
       })
       .catch(function (e) { alert("No se pudo cargar el vehículo: " + (e.message || e)); });
   }
