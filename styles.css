@@ -970,3 +970,10 @@ html.visor-abierto { overflow: hidden; }
   border-radius: 6px;
   padding: 1.1rem 1.25rem;
 }
+
+/* Pestañas de tipo en el catálogo */
+.tab-tipo{border:1.5px solid #cdd5e6;background:#fff;color:#17203a;border-radius:999px;padding:.6rem 1.15rem;font-weight:700;font-size:.95rem;line-height:1;transition:background .2s,color .2s,border-color .2s}
+.tab-tipo:hover{border-color:#1e2f5b}
+.tab-tipo.is-active{background:#1e2f5b;border-color:#1e2f5b;color:#fff}
+.tab-tipo .tab-n{font-weight:500;opacity:.7;margin-left:.15rem}
+.tab-tipo[hidden]{display:none}

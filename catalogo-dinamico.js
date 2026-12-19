@@ -100,10 +100,67 @@
     if (window.lucide && typeof window.lucide.createIcons === "function") window.lucide.createIcons();
   }
 
+  // Pestañas Todos / Autos / Motos / Utilitarios arriba del catálogo.
+  // Usan las mismas casillas "Tipo de vehículo" del panel de filtros, así todo filtra igual.
+  function prepararTabs(vehiculos) {
+    var cont = document.getElementById("tabs-tipo");
+    if (!cont) return;
+    var cuenta = { "": 0, auto: 0, moto: 0, utilitario: 0 };
+    vehiculos.forEach(function (v) {
+      if (v.estado === "vendido") return;
+      cuenta[""]++;
+      cuenta[v.tipo in cuenta ? v.tipo : "auto"]++;
+    });
+    Array.prototype.forEach.call(cont.querySelectorAll(".tab-n"), function (el) {
+      var n = cuenta[el.getAttribute("data-n")] || 0;
+      el.textContent = n ? "(" + n + ")" : "";
+    });
+    Array.prototype.forEach.call(cont.querySelectorAll(".tab-tipo"), function (b) {
+      var t = b.getAttribute("data-tipo");
+      if (t && !cuenta[t]) b.hidden = true;
+    });
+    function marcar() {
+      var activos = Array.prototype.filter.call(document.querySelectorAll(".filtro-tipo"), function (c) { return c.checked; }).map(function (c) { return c.value; });
+      var actual = activos.length === 1 ? activos[0] : "";
+      Array.prototype.forEach.call(cont.querySelectorAll(".tab-tipo"), function (b) {
+        var on = b.getAttribute("data-tipo") === actual;
+        b.classList.toggle("is-active", on);
+        b.setAttribute("aria-selected", on ? "true" : "false");
+      });
+    }
+    if (!cont.dataset.listo) {
+      cont.dataset.listo = "1";
+      cont.addEventListener("click", function (e) {
+        var b = e.target.closest(".tab-tipo");
+        if (!b) return;
+        var t = b.getAttribute("data-tipo");
+        Array.prototype.forEach.call(document.querySelectorAll(".filtro-tipo"), function (c) {
+          var quiero = t ? c.value === t : false;
+          if (c.checked !== quiero) { c.checked = quiero; }
+        });
+        var primera = document.querySelector(".filtro-tipo");
+        if (primera) primera.dispatchEvent(new Event("change", { bubbles: true }));
+        marcar();
+      });
+      document.addEventListener("change", function (e) {
+        if (e.target && e.target.classList && e.target.classList.contains("filtro-tipo")) marcar();
+      });
+    }
+    marcar();
+  }
+
   function renderCatalogo(vehiculos) {
     var grid = document.getElementById("catalog-grid");
     if (!grid || !vehiculos.length) return;
-    grid.innerHTML = vehiculos.map(cardHtml).join("") + vacioHtml();
+    // Agrupa por tipo: primero autos, después utilitarios y al final motos (respetando el orden de carga dentro de cada grupo).
+    var ordenTipo = { auto: 0, utilitario: 1, moto: 2 };
+    var ordenados = vehiculos.map(function (v, i) { return { v: v, i: i }; }).sort(function (a, b) {
+      var ta = ordenTipo[a.v.tipo] != null ? ordenTipo[a.v.tipo] : 0;
+      var tb = ordenTipo[b.v.tipo] != null ? ordenTipo[b.v.tipo] : 0;
+      return ta - tb || a.i - b.i;
+    }).map(function (x) { return x.v; });
+    grid.innerHTML = ordenados.map(cardHtml).join("") + vacioHtml();
+    try { prepararTabs(vehiculos); } catch (e) { /* nada */ }
     iconos();
     if (typeof window.NQ_REFILTER === "function") window.NQ_REFILTER();
   }
