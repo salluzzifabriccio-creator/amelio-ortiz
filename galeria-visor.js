@@ -141,7 +141,7 @@
   function render() {
     var multi = fotos.length > 1;
     var img = el.querySelector(".visor-img");
-    img.src = fotos[idx];
+    img.src = window.AOFoto ? window.AOFoto.chica(fotos[idx], 1800) : fotos[idx];
     el.querySelector(".visor-contador").textContent = (idx + 1) + " / " + fotos.length;
     el.querySelectorAll(".visor-flecha").forEach(function (b) { b.hidden = !multi; });
     var tira = el.querySelector(".visor-tira");
@@ -151,7 +151,7 @@
       if (i === idx) t.scrollIntoView({ block: "nearest", inline: "center" });
     });
     // precargar la siguiente
-    if (multi) { var p = new Image(); p.src = fotos[(idx + 1) % fotos.length]; }
+    if (multi) { var p = new Image(); p.src = window.AOFoto ? window.AOFoto.chica(fotos[(idx + 1) % fotos.length], 1800) : fotos[(idx + 1) % fotos.length]; }
   }
 
   function ir(i) { idx = (i + fotos.length) % fotos.length; setZoom(false); render(); }
@@ -168,7 +168,7 @@
     var wa = el.querySelector(".visor-wa");
     if (opts.wa) { wa.href = opts.wa; wa.hidden = false; } else { wa.removeAttribute("href"); wa.hidden = true; }
     el.querySelector(".visor-tira").innerHTML = lista.map(function (u, i) {
-      return '<button type="button" data-i="' + i + '" aria-label="Ver foto ' + (i + 1) + '"><img src="' + u + '" alt="" loading="lazy" /></button>';
+      return '<button type="button" data-i="' + i + '" aria-label="Ver foto ' + (i + 1) + '"><img src="' + (window.AOFoto ? window.AOFoto.chica(u, 240) : u) + '" alt="" loading="lazy" /></button>';
     }).join("");
     ultimoFoco = document.activeElement;
     el.hidden = false;

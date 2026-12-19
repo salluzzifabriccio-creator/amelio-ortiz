@@ -55,6 +55,7 @@
     var nombre = esc(v.marca) + " " + esc(v.modelo);
     var cats = v.categorias || [];
     var img = v.fotoPortadaUrl || "img/lomas-800.webp";
+    var imgChica = window.AOFoto ? window.AOFoto.chica(img, 720) : img;
     var fotosUrls = (v.fotos || []).map(function (f) { return f.url; }).filter(Boolean);
     if (!fotosUrls.length) fotosUrls = [img];
     var dataPhotos = esc(JSON.stringify(fotosUrls));
@@ -76,7 +77,7 @@
 
     return (
       '<article data-vehicle-card data-reveal class="postal postal-auto is-visible' + (v.estado === "vendido" ? " es-vendido" : "") + '" data-id="' + esc(v.id) + '" data-type="' + esc(v.tipo) + '" data-brand="' + esc(v.marca) + '" data-year="' + esc(v.anio) + '" data-category="' + esc(cats.join(" ")) + '"' + dataTransmision + dataCombustible + dataPrecio + " data-photos='" + dataPhotos + "'>" +
-      '<div class="postal-foto"><img src="' + esc(img) + '" alt="' + nombre + " " + esc(v.anio) + '" loading="lazy" decoding="async" />' + estampasHtml(v, cats) + "</div>" +
+      '<div class="postal-foto"><img src="' + esc(imgChica) + '" alt="' + nombre + " " + esc(v.anio) + '" loading="lazy" decoding="async" />' + estampasHtml(v, cats) + "</div>" +
       '<div class="ficha">' +
       "<h3>" + nombre + ' <span class="anio">' + esc(v.anio) + "</span></h3>" +
       '<ul class="ficha-datos">' + datos.slice(0, 3).join("") + "</ul>" +

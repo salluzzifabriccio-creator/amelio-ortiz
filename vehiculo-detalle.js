@@ -123,7 +123,7 @@
     if (fotos.length < 2) { tira.innerHTML = ""; tira.hidden = true; return; }
     tira.hidden = false;
     tira.innerHTML = fotos.map(function (url, i) {
-      return '<button type="button" data-i="' + i + '" aria-label="Ver foto ' + (i + 1) + '"><img src="' + (miniaturas[i] || url) + '" alt="" loading="lazy" decoding="async" /></button>';
+      return '<button type="button" data-i="' + i + '" aria-label="Ver foto ' + (i + 1) + '"><img src="' + (window.AOFoto ? window.AOFoto.chica(miniaturas[i] || url, 240) : (miniaturas[i] || url)) + '" alt="" loading="lazy" decoding="async" /></button>';
     }).join("");
     Array.prototype.forEach.call(tira.querySelectorAll("button"), function (b) {
       var ir = function () { idx = Number(b.dataset.i); renderGaleria(); };
@@ -133,7 +133,7 @@
   }
 
   function renderGaleria() {
-    $("#vd-image").src = fotos[idx] || "";
+    $("#vd-image").src = window.AOFoto ? window.AOFoto.chica(fotos[idx] || "", 1400) : (fotos[idx] || "");
     var multi = fotos.length > 1;
     $("#vd-counter").textContent = multi ? (idx + 1) + " / " + fotos.length : "";
     $("#vd-counter").classList.toggle("hidden", !multi);

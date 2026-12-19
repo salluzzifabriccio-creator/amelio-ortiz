@@ -224,3 +224,37 @@
     getPublicUrl: getPublicUrl,
   };
 })();
+
+// ---------------------------------------------------------------------------
+// Fotos livianas: pide a Cloudflare una versión achicada (WebP/AVIF) de la foto
+// de Supabase. Si Cloudflare no la puede dar, la <img> vuelve sola a la original.
+// ---------------------------------------------------------------------------
+(function () {
+  "use strict";
+  var CLAVE = "ao-sin-miniaturas";
+  var apagado = false;
+  try { apagado = sessionStorage.getItem(CLAVE) === "1"; } catch (e) { /* nada */ }
+  var ES_SITIO = /(^|\.)amelioortizautos\.com$/.test(location.hostname);
+
+  function chica(url, ancho) {
+    if (!url || apagado || !ES_SITIO) return url;
+    if (!/^https:\/\/[a-z0-9]+\.supabase\.co\/storage\/v1\/object\/public\//.test(url)) return url;
+    return "/cdn-cgi/image/width=" + (ancho || 800) + ",quality=78,format=auto,fit=scale-down/" + url;
+  }
+
+  // Si una miniatura falla, se usa la foto original y no se insiste en esta visita.
+  document.addEventListener("error", function (e) {
+    var img = e.target;
+    if (!img || img.tagName !== "IMG") return;
+    var src = img.getAttribute("src") || "";
+    var i = src.indexOf("/cdn-cgi/image/");
+    if (i === -1) return;
+    var orig = src.slice(src.indexOf("/", i + 15) + 1);
+    if (!/^https:/.test(orig)) return;
+    apagado = true;
+    try { sessionStorage.setItem(CLAVE, "1"); } catch (err) { /* nada */ }
+    img.src = orig;
+  }, true);
+
+  window.AOFoto = { chica: chica };
+})();
