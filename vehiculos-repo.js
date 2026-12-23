@@ -80,6 +80,8 @@
     if (!t) return t;
     var m = limpiarEspacios(marca).toLowerCase();
     if (m && t.toLowerCase().indexOf(m + " ") === 0) t = t.slice(m.length + 1);
+    // "BERLINGO FURGON 1.6 HDI" -> "Berlingo Furgon 1.6 HDI" (las siglas cortas y los códigos quedan igual).
+    t = t.replace(/(^|\s)([A-ZÁÉÍÓÚÑÜ]{4,})(?=\s|$)/g, function (x, a, w) { return a + w.charAt(0) + w.slice(1).toLowerCase(); });
     return t.charAt(0).toUpperCase() + t.slice(1);
   }
   // Combustible: "NAFTA", "nafta" y "Nafta" son lo mismo; "Nafta gnc" y "Nafta,gas" también.
@@ -97,6 +99,8 @@
   }
   function datosProlijos(datos) {
     if (datos && typeof datos === "object") {
+      // 0 km cargados y ninguna categoría tildada: es un 0KM, no un usado.
+      if (datos.kilometraje === 0 && (!datos.categorias || !datos.categorias.length)) datos.categorias = ["0km"];
       if (datos.combustible) datos.combustible = combustibleNormal(datos.combustible);
       if (datos.marca != null) {
         if (datos.modelo != null) datos.modelo = modeloNormal(datos.modelo, datos.marca);
