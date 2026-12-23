@@ -53,8 +53,48 @@
       });
   }
 
+  // Marcas y modelos prolijos: "HONDA", "honda" y "Honda" se muestran y se guardan igual.
+  var MARCAS = {
+    "audi": "Audi", "benelli": "Benelli", "bmw": "BMW", "byd": "BYD", "chery": "Chery",
+    "chevrolet": "Chevrolet", "citroen": "Citroën", "citroën": "Citroën", "corven": "Corven",
+    "dodge": "Dodge", "ds": "DS", "fiat": "Fiat", "ford": "Ford", "foton": "Foton",
+    "gilera": "Gilera", "haval": "Haval", "honda": "Honda", "husqvarna": "Husqvarna",
+    "hyundai": "Hyundai", "jeep": "Jeep", "jac": "JAC", "kawasaki": "Kawasaki", "kia": "Kia",
+    "ktm": "KTM", "mercedes": "Mercedes-Benz", "mercedes benz": "Mercedes-Benz", "mercedes-benz": "Mercedes-Benz",
+    "mini": "MINI", "mitsubishi": "Mitsubishi", "motomel": "Motomel", "nissan": "Nissan",
+    "peugeot": "Peugeot", "puma": "Puma", "ram": "RAM", "renault": "Renault", "royal enfield": "Royal Enfield",
+    "suzuki": "Suzuki", "toyota": "Toyota", "vw": "Volkswagen", "volkswagen": "Volkswagen",
+    "volvo": "Volvo", "yamaha": "Yamaha", "zanella": "Zanella", "bajaj": "Bajaj"
+  };
+  function limpiarEspacios(t) { return String(t == null ? "" : t).replace(/\s+/g, " ").trim(); }
+  function marcaNormal(m) {
+    var t = limpiarEspacios(m);
+    if (!t) return t;
+    var k = t.toLowerCase();
+    if (MARCAS[k]) return MARCAS[k];
+    if (t.length <= 3) return t.toUpperCase();
+    return t.toLowerCase().replace(/(^|[\s-])([a-záéíóúñü])/g, function (x, a, b) { return a + b.toUpperCase(); });
+  }
+  function modeloNormal(modelo, marca) {
+    var t = limpiarEspacios(modelo);
+    if (!t) return t;
+    var m = limpiarEspacios(marca).toLowerCase();
+    if (m && t.toLowerCase().indexOf(m + " ") === 0) t = t.slice(m.length + 1);
+    return t.charAt(0).toUpperCase() + t.slice(1);
+  }
+  function datosProlijos(datos) {
+    if (datos && typeof datos === "object") {
+      if (datos.marca != null) {
+        if (datos.modelo != null) datos.modelo = modeloNormal(datos.modelo, datos.marca);
+        datos.marca = marcaNormal(datos.marca);
+      }
+    }
+    return datos;
+  }
+
   // Agrega urls públicas + fotos ordenadas + foto de portada resuelta.
   function normalizar(row) {
+    datosProlijos(row);
     var fotos = (row.vehiculo_fotos || [])
       .slice()
       .sort(function (a, b) { return a.orden - b.orden; })
@@ -75,7 +115,7 @@
   function crear(datos) {
     var sb = getClient();
     if (!sb) return Promise.reject(new Error("Sin conexión a Supabase"));
-    return sb.from("vehiculos").insert(datos).select().single().then(function (res) {
+    return sb.from("vehiculos").insert(datosProlijos(datos)).select().single().then(function (res) {
       if (res.error) throw res.error;
       return res.data;
     });
@@ -84,7 +124,7 @@
   function actualizar(id, datos) {
     var sb = getClient();
     if (!sb) return Promise.reject(new Error("Sin conexión a Supabase"));
-    return sb.from("vehiculos").update(datos).eq("id", id).select().single().then(function (res) {
+    return sb.from("vehiculos").update(datosProlijos(datos)).eq("id", id).select().single().then(function (res) {
       if (res.error) throw res.error;
       return res.data;
     });
