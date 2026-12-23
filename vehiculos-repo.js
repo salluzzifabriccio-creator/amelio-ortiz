@@ -82,8 +82,22 @@
     if (m && t.toLowerCase().indexOf(m + " ") === 0) t = t.slice(m.length + 1);
     return t.charAt(0).toUpperCase() + t.slice(1);
   }
+  // Combustible: "NAFTA", "nafta" y "Nafta" son lo mismo; "Nafta gnc" y "Nafta,gas" también.
+  function combustibleNormal(c) {
+    var t = limpiarEspacios(c);
+    if (!t) return t;
+    var k = t.toLowerCase().normalize("NFD").replace(/[\u0300-\u036f]/g, "");
+    var electrico = /electric/.test(k), nafta = /nafta/.test(k);
+    if (/hibrid|hybrid/.test(k) || (electrico && nafta)) return "Híbrido";
+    if (electrico) return "Eléctrico";
+    if (/diesel|gas\s?oil/.test(k)) return "Diésel";
+    if (/gnc|\bgas\b/.test(k)) return "Nafta / GNC";
+    if (nafta) return "Nafta";
+    return t.charAt(0).toUpperCase() + t.slice(1).toLowerCase();
+  }
   function datosProlijos(datos) {
     if (datos && typeof datos === "object") {
+      if (datos.combustible) datos.combustible = combustibleNormal(datos.combustible);
       if (datos.marca != null) {
         if (datos.modelo != null) datos.modelo = modeloNormal(datos.modelo, datos.marca);
         datos.marca = marcaNormal(datos.marca);

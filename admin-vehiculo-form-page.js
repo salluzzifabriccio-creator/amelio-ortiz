@@ -50,7 +50,10 @@
     $("#f-km").value = v.kilometraje != null ? formatearKm(v.kilometraje) : "";
     $("#f-precio").value = v.precio != null ? v.precio : "";
     $("#f-moneda").value = v.moneda || "ARS";
-    $("#f-combustible").value = v.combustible || "";
+    var comb = $("#f-combustible");
+    comb.value = v.combustible || "";
+    // Si el auto tenía un valor que no está en la lista, se agrega para no perderlo.
+    if (v.combustible && comb.value !== v.combustible) { comb.add(new Option(v.combustible)); comb.value = v.combustible; }
     $("#f-transmision").value = v.transmision || "";
     $("#f-descripcion").value = v.descripcion || "";
     var cats = v.categorias || [];

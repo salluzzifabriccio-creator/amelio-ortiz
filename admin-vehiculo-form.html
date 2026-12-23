@@ -86,7 +86,14 @@
         </label>
         <label class="block">
           <span class="mb-1.5 block text-sm font-medium text-slate-700">Combustible</span>
-          <input type="text" id="f-combustible" placeholder="Nafta, Diésel…" class="w-full rounded-lg border border-slate-300 px-3.5 py-2.5 text-sm focus:border-orange-500 focus:outline-none focus:ring-1 focus:ring-orange-500" />
+          <select id="f-combustible" class="w-full rounded-lg border border-slate-300 bg-white px-3.5 py-2.5 text-sm focus:border-orange-500 focus:outline-none focus:ring-1 focus:ring-orange-500">
+            <option value="">Elegí…</option>
+            <option>Nafta</option>
+            <option>Diésel</option>
+            <option>Nafta / GNC</option>
+            <option>Híbrido</option>
+            <option>Eléctrico</option>
+          </select>
         </label>
         <input type="hidden" id="f-transmision" />
       </div>
@@ -166,10 +173,10 @@
   <script defer src="https://unpkg.com/lucide@latest"></script>
   <script defer src="supabase.min.js?v=20261209b"></script>
   <script defer src="supabase-client.js?v=20261209b"></script>
-  <script defer src="vehiculos-repo.js?v=20261223"></script>
+  <script defer src="vehiculos-repo.js?v=20261223b"></script>
   <script defer src="admin-common.js?v=20261209b"></script>
   <script defer src="fondo-amelio.js?v=20261209c"></script>
   <script defer src="videos-amelio.js?v=20261209b"></script>
-  <script defer src="admin-vehiculo-form-page.js?v=20261209e"></script>
+  <script defer src="admin-vehiculo-form-page.js?v=20261223b"></script>
 </body>
 </html>
